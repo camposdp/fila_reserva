@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Simulador de Filas com Reservas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+  <div class="bg-orb orb-a"></div>
+  <div class="bg-orb orb-b"></div>
+  <header class="topbar reveal">
+    <div>
+      <h1>Simulação de Filas para Restaurante</h1>
+      <p>Modelo em tempo real para reservas, grupos, buffet e alocação dinâmica de mesas.</p>
+    </div>
+    <div class="chip-row">
+      <span class="chip">Chegadas NHPP</span>
+      <span class="chip">Reservas Prioritárias</span>
+      <span class="chip">Relatórios + Monte Carlo</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel config reveal">
+      <h2>Parâmetros da Simulação</h2>
+      <p class="section-note">Campos JSON aceitam configuração avançada. Use os exemplos para customizar ao máximo.</p>
+
+      <form id="config-form">
+        <fieldset>
+          <legend>Operação</legend>
+          <label>Abre às
+            <input type="time" id="open_time" required>
+          </label>
+          <label>Fecha às
+            <input type="time" id="close_time" required>
+          </label>
+          <label>Seed (reprodutibilidade)
+            <input type="number" id="seed" min="0" step="1">
+          </label>
+          <label>Réplicas Monte Carlo
+            <input type="number" id="replications" min="1" max="200" step="1" value="1">
+          </label>
+          <label>Intervalo de snapshot (min)
+            <input type="number" id="snapshot_interval_minutes" min="0.1" max="30" step="0.1">
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Chegadas de Clientes</legend>
+          <label>Modelo de taxa de chegada
+            <select id="arrival_model">
+              <option value="piecewise">Piecewise (recomendado)</option>
+              <option value="double_peak">Double Peak Gaussiano</option>
+            </select>
+          </label>
+          <label>Passo de geração (min)
+            <input type="number" id="arrival_step_minutes" min="0.1" max="30" step="0.1">
+          </label>
+          <label>Blocos piecewise (JSON)
+            <textarea id="piecewise_rates" rows="6"></textarea>
+          </label>
+          <label>Taxa base double peak (clientes/hora)
+            <input type="number" id="double_peak_base_rate" min="0" step="0.1">
+          </label>
+          <label>Picos gaussianos (JSON)
+            <textarea id="double_peaks" rows="5"></textarea>
+          </label>
+          <label>Modulador da taxa (função sobre a função)
+            <select id="multiplier_model">
+              <option value="sinusoidal">Sinusoidal</option>
+              <option value="random_walk">Random Walk (Cox-like)</option>
+              <option value="none">Sem modulação</option>
+            </select>
+          </label>
+          <label>Amplitude sinusoidal (0-1)
+            <input type="number" id="sinusoidal_amplitude" min="0" max="0.95" step="0.01">
+          </label>
+          <label>Período sinusoidal (min)
+            <input type="number" id="sinusoidal_period_minutes" min="2" step="1">
+          </label>
+          <label>Fase sinusoidal (min)
+            <input type="number" id="sinusoidal_phase_minutes" step="1">
+          </label>
+          <label>Sigma random walk
+            <input type="number" id="random_walk_sigma" min="0" max="3" step="0.01">
+          </label>
+          <label>Mean reversion random walk
+            <input type="number" id="random_walk_mean_reversion" min="0" max="2" step="0.01">
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Reservas e Filas</legend>
+          <label>Probabilidade de reserva por horário (JSON)
+            <textarea id="reservation_probability" rows="6"></textarea>
+          </label>
+          <label class="inline-check">
+            <input type="checkbox" id="reservation_priority">
+            Reserva com prioridade na fila de mesa
+          </label>
+          <label>Máx. espera sem reserva (min)
+            <input type="number" id="max_wait_walkin_minutes" min="1" max="300" step="1">
+          </label>
+          <label>Máx. espera com reserva (min)
+            <input type="number" id="max_wait_reserved_minutes" min="1" max="300" step="1">
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Demanda e Capacidade</legend>
+          <label>Distribuição de tamanho dos grupos (JSON)
+            <textarea id="group_size_distribution" rows="6"></textarea>
+          </label>
+          <label>Mesas por capacidade (JSON)
+            <textarea id="tables" rows="6"></textarea>
+          </label>
+          <label>Estações de buffet
+            <input type="number" id="buffet_stations" min="1" max="30" step="1">
+          </label>
+          <label>Tempo de serviço no buffet (min)
+            <input type="number" id="buffet_service_time_minutes" min="0.1" max="120" step="0.1">
+          </label>
+          <label>Jitter do buffet (min)
+            <input type="number" id="buffet_service_time_jitter_minutes" min="0" max="60" step="0.1">
+          </label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Tempo de Refeição</legend>
+          <label>Distribuição do tempo para comer
+            <select id="dining_model">
+              <option value="triangular">Triangular (recomendado)</option>
+              <option value="uniform">Uniforme</option>
+              <option value="lognormal">Lognormal</option>
+              <option value="gamma">Gamma</option>
+            </select>
+          </label>
+          <label>Min (min)
+            <input type="number" id="dining_min_minutes" min="0.1" step="0.1">
+          </label>
+          <label>Moda (min)
+            <input type="number" id="dining_mode_minutes" min="0.1" step="0.1">
+          </label>
+          <label>Max (min)
+            <input type="number" id="dining_max_minutes" min="0.1" step="0.1">
+          </label>
+          <label>Média lognormal (min)
+            <input type="number" id="lognormal_mean_minutes" min="0.1" step="0.1">
+          </label>
+          <label>Sigma lognormal
+            <input type="number" id="lognormal_sigma" min="0.01" max="2" step="0.01">
+          </label>
+          <label>Shape gamma
+            <input type="number" id="gamma_shape" min="0.01" step="0.01">
+          </label>
+          <label>Scale gamma (min)
+            <input type="number" id="gamma_scale_minutes" min="0.01" step="0.01">
+          </label>
+        </fieldset>
+      </form>
+    </section>
+
+    <section class="panel sim reveal">
+      <h2>Painel de Execução</h2>
+      <div class="controls">
+        <button id="btn-start" class="btn primary">Iniciar em Tempo Real</button>
+        <button id="btn-stop" class="btn ghost">Parar</button>
+        <button id="btn-headless" class="btn accent">Rodar Sem Visualização</button>
+        <label>Velocidade
+          <select id="speed">
+            <option value="1">1x</option>
+            <option value="2">2x</option>
+            <option value="3">3x</option>
+            <option value="4">4x</option>
+            <option value="8">8x</option>
+            <option value="16">16x</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="status-grid">
+        <article class="stat">
+          <h3>Relógio</h3>
+          <p id="clock">--:--</p>
+        </article>
+        <article class="stat">
+          <h3>Fila Mesa</h3>
+          <p id="table_queue">0</p>
+        </article>
+        <article class="stat">
+          <h3>Fila Buffet</h3>
+          <p id="buffet_queue">0</p>
+        </article>
+        <article class="stat">
+          <h3>Mesas Ocupadas</h3>
+          <p id="table_occ">0/0</p>
+        </article>
+      </div>
+
+      <canvas id="sim-canvas" width="920" height="360"></canvas>
+
+      <div class="charts">
+        <canvas id="queue-chart"></canvas>
+        <canvas id="flow-chart"></canvas>
+      </div>
+
+      <article class="report">
+        <h3>Relatório Final</h3>
+        <pre id="report-output">Ainda sem execução.</pre>
+      </article>
+    </section>
+
+    <section class="panel helpers reveal">
+      <h2>Guia dos Parâmetros + Ilustrações</h2>
+      <div class="flow-card">
+        <svg viewBox="0 0 860 180" aria-label="Fluxo de atendimento">
+          <defs>
+            <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 Z" fill="#0d706f"></path>
+            </marker>
+          </defs>
+          <rect x="20" y="50" width="150" height="70" rx="14"></rect>
+          <rect x="210" y="50" width="150" height="70" rx="14"></rect>
+          <rect x="400" y="50" width="150" height="70" rx="14"></rect>
+          <rect x="590" y="50" width="150" height="70" rx="14"></rect>
+          <line x1="170" y1="85" x2="210" y2="85" marker-end="url(#arrow)"></line>
+          <line x1="360" y1="85" x2="400" y2="85" marker-end="url(#arrow)"></line>
+          <line x1="550" y1="85" x2="590" y2="85" marker-end="url(#arrow)"></line>
+          <text x="95" y="92">Chegada</text>
+          <text x="285" y="92">Fila de Mesa</text>
+          <text x="475" y="92">Buffet</text>
+          <text x="665" y="92">Mesa / Saída</text>
+        </svg>
+      </div>
+
+      <details open>
+        <summary>Modelo recomendado de chegadas</summary>
+        <p>Use <strong>Poisson não homogêneo (NHPP)</strong> com taxa por faixa horária (`piecewise_rates`). É um padrão robusto para chegadas de clientes.</p>
+        <p>Para variação intra-faixa, use o <strong>modulador</strong> (`sinusoidal` ou `random_walk`), que atua sobre a taxa base e cria microflutuações realistas.</p>
+      </details>
+
+      <details>
+        <summary>Probabilidade de reserva ao longo do tempo</summary>
+        <p>Defina em `reservation_probability` blocos por horário com valores entre 0 e 1. Exemplo: pico de reservas antes do almoço e jantar.</p>
+      </details>
+
+      <details>
+        <summary>Mesas e grupos</summary>
+        <p>`tables` define quantidade por capacidade (2, 4, 6, 8). O algoritmo sempre tenta encaixar o grupo na menor mesa possível.</p>
+      </details>
+
+      <details>
+        <summary>Buffet e refeição</summary>
+        <p>Buffet usa serviço quase constante com jitter. Refeição pode ser uniforme, triangular, lognormal ou gamma. Triangular é útil quando você conhece mínimo, típico e máximo.</p>
+      </details>
+
+      <details>
+        <summary>Execução sem visualização</summary>
+        <p>Use “Rodar Sem Visualização” para gerar relatório rapidamente. Combine com múltiplas réplicas para análise estatística.</p>
+      </details>
+    </section>
+  </main>
+</body>
+</html>
